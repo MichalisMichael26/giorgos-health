@@ -63,6 +63,19 @@ class MealEnergyUnitTests(SimpleTestCase):
         self.assertIsNone(estimate_meal_energy(sample_meal(120, status="missed"))["kcal"])
         self.assertIsNone(estimate_meal_energy(sample_meal(120, formula="unknown"))["kcal"])
 
+    def test_solid_food_energy_is_added_once(self):
+        meal = sample_meal(100)
+        meal.solid_foods = [{"grams": "10", "kcal": "80", "carbs": "20"}]
+        value = estimate_meal_energy(meal)
+        self.assertEqual(value["solid_kcal"], Decimal("8.0"))
+        self.assertEqual(value["kcal"], Decimal("81.0"))
+
+    def test_missing_solid_food_nutrients_are_not_zero(self):
+        meal = sample_meal(100)
+        meal.solid_foods = [{"grams": "10", "kcal": None, "carbs": None}]
+        self.assertIsNone(estimate_meal_energy(meal)["kcal"])
+        self.assertFalse(summarize_meal_energy([meal])["complete"])
+
     def test_partial_totals_are_explicit(self):
         summary = summarize_meal_energy([
             sample_meal(100),

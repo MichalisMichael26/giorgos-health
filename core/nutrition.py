@@ -79,8 +79,9 @@ def _quantity_in_scoops(value, scoop_size_g, *, empty_is_zero=False):
 def estimate_meal_energy(meal):
     """Estimate consumed dry-powder kcal/carbs by volume fraction.
 
-    Includes Frisolac AC and Super Soluble Maxijul, but not other ingredients.
-    A reported ml amount must be the combined oral + NG tube volume.
+    Includes recorded solid foods when their nutrient reference is known.
+    A reported ml amount must be the combined milk volume across all routes,
+    including milk consumed as part of a cereal preparation (once only).
     This intentionally never double-counts the same ml by feeding route.
     """
     missing = {"kcal": None, "carbs_g": None, "frisolac_kcal": None,
@@ -117,9 +118,28 @@ def estimate_meal_energy(meal):
     ) / Decimal("100")
     portion = consumed / prepared_volume
     one_decimal = lambda x: x.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    solid_kcal = Decimal("0")
+    solid_carbs = Decimal("0")
+    for item in getattr(meal, "solid_foods", []) or []:
+        try:
+            grams = Decimal(str(item["grams"]))
+            if not grams.is_finite() or grams < 0:
+                return missing
+            if grams == 0:
+                continue
+            kcal_per_100 = Decimal(str(item["kcal"]))
+            carbs_per_100 = Decimal(str(item["carbs"]))
+            if not (kcal_per_100.is_finite() and carbs_per_100.is_finite()
+                    and 0 <= kcal_per_100 <= 900 and 0 <= carbs_per_100 <= 100):
+                return missing
+            solid_kcal += grams * kcal_per_100 / 100
+            solid_carbs += grams * carbs_per_100 / 100
+        except (KeyError, TypeError, ValueError, ArithmeticError):
+            return missing
     return {
-        "kcal": one_decimal((frisolac_kcal + maxijul_kcal) * portion),
-        "carbs_g": one_decimal(carbs * portion),
+        "kcal": one_decimal((frisolac_kcal + maxijul_kcal) * portion + solid_kcal),
+        "carbs_g": one_decimal(carbs * portion + solid_carbs),
+        "solid_kcal": one_decimal(solid_kcal),
         "frisolac_kcal": one_decimal(frisolac_kcal * portion),
         "maxijul_kcal": one_decimal(maxijul_kcal * portion),
         "prepared_volume_ml": prepared_volume,
