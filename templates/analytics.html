@@ -42,7 +42,7 @@
         </div>
         <div class="chart-wrap"><canvas id="kcalChart"></canvas></div>
         <p class="chart-empty" id="kcalEmpty" hidden>Δεν υπάρχουν ημέρες με πλήρη διατροφικά στοιχεία για αυτή την περίοδο.</p>
-        <p class="muted">Εκτίμηση από τα ml που καταναλώθηκαν και τις καταγεγραμμένες ποσότητες Frisolac AC και Maxijul. Χωρίς στοιχεία δεν εμφανίζεται μηδενική τιμή.</p>
+        <p class="muted">Εκτίμηση θερμίδων από το γάλα (Frisolac AC + Maxijul) και τις στερεές τροφές που καταναλώθηκαν. Κάθε στήλη δείχνει το σύνολο, με χωριστά χρώματα. Το γάλα της κρέμας καταγράφεται μόνο μία φορά. Χωρίς επαρκή στοιχεία η ημέρα παραμένει κενή.</p>
         {% if chart_data.daily_kcal_missing_days %}
         <p class="muted">Σε {{ chart_data.daily_kcal_missing_days }} ημέρα/ημέρες λείπουν στοιχεία και δεν εμφανίζεται μερικό σύνολο θερμίδων.</p>
         {% endif %}
@@ -161,17 +161,24 @@
     });
 
     if (data.daily_kcal.some(value => value !== null && value !== undefined)) {
+        const kcalOptions = commonOptions("kcal");
+        kcalOptions.plugins.legend = { display: true, position: "bottom" };
+        kcalOptions.plugins.tooltip.callbacks.label = ctx =>
+            `${ctx.dataset.label}: ${ctx.parsed.y} kcal`;
+        kcalOptions.plugins.tooltip.callbacks.footer = items =>
+            items.length ? `Σύνολο: ${data.daily_kcal[items[0].dataIndex]} kcal` : "";
+        kcalOptions.scales.x.stacked = true;
+        kcalOptions.scales.y.stacked = true;
         new Chart(document.getElementById("kcalChart"), {
             type: "bar",
             data: {
                 labels: data.daily_labels,
-                datasets: [{
-                    data: data.daily_kcal,
-                    borderRadius: 7,
-                    maxBarThickness: 34
-                }]
+                datasets: [
+                    { label: "Γάλα", data: data.daily_milk_kcal, backgroundColor: "#4b8bc7", stack: "energy", maxBarThickness: 34 },
+                    { label: "Στερεές τροφές", data: data.daily_solid_kcal, backgroundColor: "#e39b35", stack: "energy", maxBarThickness: 34 }
+                ]
             },
-            options: commonOptions("kcal")
+            options: kcalOptions
         });
     } else {
         document.getElementById("kcalChart").hidden = true;

@@ -915,6 +915,16 @@ def analytics(request):
             else None
             for d in dates
         ],
+        "daily_milk_kcal": [
+            float(energy_by_date[d]["milk_kcal"])
+            if d in energy_by_date and energy_by_date[d]["complete"] else None
+            for d in dates
+        ],
+        "daily_solid_kcal": [
+            float(energy_by_date[d]["solid_kcal"])
+            if d in energy_by_date and energy_by_date[d]["complete"] else None
+            for d in dates
+        ],
         "daily_kcal_missing_days": sum(
             1 for value in energy_by_date.values() if value["missing_count"] > 0
         ),

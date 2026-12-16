@@ -151,6 +151,7 @@ def summarize_meal_energy(meals):
     """Do not present a partial computed sum as the complete daily intake."""
     total_kcal = Decimal("0")
     total_carbs = Decimal("0")
+    total_solid_kcal = Decimal("0")
     counted_ml = 0
     missing_ml = 0
     count = 0
@@ -164,11 +165,14 @@ def summarize_meal_energy(meals):
             missing_ml += meal.consumed_ml
             continue
         total_kcal += value["kcal"]
+        total_solid_kcal += value["solid_kcal"]
         total_carbs += value["carbs_g"]
         counted_ml += meal.consumed_ml
         count += 1
     return {
         "kcal": total_kcal.quantize(Decimal("0.1")),
+        "solid_kcal": total_solid_kcal.quantize(Decimal("0.1")),
+        "milk_kcal": (total_kcal - total_solid_kcal).quantize(Decimal("0.1")),
         "carbs_g": total_carbs.quantize(Decimal("0.1")),
         "counted_ml": counted_ml,
         "missing_ml": missing_ml,
