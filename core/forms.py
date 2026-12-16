@@ -1,4 +1,8 @@
+import json
+import os
+from decimal import Decimal
 from django import forms
+from .solid_food_reference import SOLID_NUTRIENTS
 from django.contrib.auth.forms import AuthenticationForm
 from .models import (
     GlucoseReading,
@@ -39,8 +43,8 @@ class TimeInput(forms.TimeInput):
 
 SOLID_FOOD_CHOICES = [
     ("", "— Χωρίς στερεά —"),
-    ("rice_cereal", "Κρέμα ρυζιού χωρίς γάλα"),
-    ("oat_cereal", "Κρέμα βρώμης χωρίς γάλα"),
+    ("rice_cereal", "HiPP 100% ρύζι χωρίς γάλα (ξηρή σκόνη)"),
+    ("oat_cereal", "HiPP 100% βρώμη χωρίς γάλα (ξηρή σκόνη)"),
     ("potato", "Βρασμένη πατάτα"),
     ("red_lentils", "Κόκκινες φακές"),
     ("chickpeas", "Ρεβίθια"), ("beans", "Φασόλια"),
@@ -151,6 +155,17 @@ class MealEntryForm(forms.ModelForm):
         # Nutrient reference values must come from the label or an approved source.
         saved_foods = self.instance.solid_foods or []
         self.solid_field_names = []
+        self.solid_catalog = SOLID_NUTRIENTS
+        try:
+            self.solid_equivalents = json.loads(os.environ.get("GIORGOS_SOLID_EQUIVALENTS_JSON", "{}"))
+            if not isinstance(self.solid_equivalents, dict):
+                self.solid_equivalents = {}
+        except (ValueError, TypeError):
+            self.solid_equivalents = {}
+        self.solid_milk_target = [
+            os.environ.get("GIORGOS_MILK_ONLY_TARGET_MIN_ML", ""),
+            os.environ.get("GIORGOS_MILK_ONLY_TARGET_MAX_ML", ""),
+        ]
         for i in range(1, max(3, len(saved_foods)) + 1):
             previous = saved_foods[i - 1] if i <= len(saved_foods) else {}
             fields = {
@@ -164,7 +179,7 @@ class MealEntryForm(forms.ModelForm):
                 self.fields[name] = field
                 self.solid_field_names.append(name)
                 self.initial[name] = previous.get(key)
-            self.fields[f"solid_{i}_grams"].help_text = "Καταχώρισε μόνο όσα έφαγε, χωρίς το γάλα που καταγράφεται ήδη στα ml. Για δημητριακά: ισοδύναμο βάρος ξηρής σκόνης που καταναλώθηκε."
+            self.fields[f"solid_{i}_grams"].help_text = "Μόνο όσα έφαγε. Στις κρέμες ζυγίζουμε τη ξηρή σκόνη· το γάλα καταγράφεται στα ml. Για λάδι, ζύγισε σε g ή χρησιμοποίησε το ισοδύναμο βάρος από την ετικέτα."
         ordered = [name for name in self.fields if name not in self.solid_field_names]
         idx = ordered.index("offered_ml")
         self.order_fields(ordered[:idx] + self.solid_field_names + ordered[idx:])
@@ -283,11 +298,18 @@ class MealEntryForm(forms.ModelForm):
             if grams is None:
                 self.add_error(prefix + "grams", "Καταχώρισε την πραγματική ποσότητα που καταναλώθηκε (0 αν δεν έφαγε).")
                 continue
+            ref = SOLID_NUTRIENTS.get(food, {})
+            # Store a per-meal snapshot; estimates are never glucose equivalents.
+            if kcal is None and ref.get("kcal") is not None:
+                kcal = Decimal(str(ref["kcal"]))
+            if carbs is None and ref.get("carbs") is not None:
+                carbs = Decimal(str(ref["carbs"]))
             solid_foods.append({
                 "food": food, "label": dict(SOLID_FOOD_CHOICES)[food],
                 "grams": str(grams),
                 "kcal": str(kcal) if kcal is not None else None,
                 "carbs": str(carbs) if carbs is not None else None,
+                "nutrition_source": ref.get("source", ""),
             })
         cleaned["solid_foods"] = solid_foods
         return cleaned

@@ -69,6 +69,9 @@ class MealEnergyUnitTests(SimpleTestCase):
         value = estimate_meal_energy(meal)
         self.assertEqual(value["solid_kcal"], Decimal("8.0"))
         self.assertEqual(value["kcal"], Decimal("81.0"))
+        summary = summarize_meal_energy([meal])
+        self.assertEqual(summary["milk_kcal"], Decimal("73.0"))
+        self.assertEqual(summary["solid_kcal"], Decimal("8.0"))
 
     def test_missing_solid_food_nutrients_are_not_zero(self):
         meal = sample_meal(100)
@@ -154,6 +157,9 @@ class MealEnergyChartTests(TestCase):
                 self.assertEqual(response.status_code, 200)
                 chart = response.context["chart_data"]
                 self.assertEqual(chart["daily_kcal"][-2], 73.0)
+                self.assertEqual(chart["daily_milk_kcal"][-2], 73.0)
+                self.assertEqual(chart["daily_solid_kcal"][-2], 0.0)
+                self.assertIsNone(chart["daily_solid_kcal"][-1])
                 self.assertIsNone(chart["daily_kcal"][-1])
                 self.assertEqual(chart["daily_kcal_missing_days"], 1)
                 self.assertContains(response, "Θερμίδες ανά ημέρα")
@@ -163,6 +169,23 @@ class MealEnergyChartTests(TestCase):
         self.assertEqual(response.status_code, 200)
         chart = response.context["chart_data"]
         self.assertEqual(chart["kcal"][-2], 73.0)
+        self.assertEqual(chart["milk_kcal"][-2], 73.0)
+        self.assertEqual(chart["solid_kcal"][-2], 0.0)
+        self.assertIsNone(chart["solid_kcal"][-1])
         self.assertIsNone(chart["kcal"][-1])
         self.assertEqual(chart["kcal_missing_days"], 1)
         self.assertContains(response, "Ελλιπή στοιχεία")
+
+    def test_solid_food_calories_in_both_charts(self):
+        day = timezone.localdate() - timedelta(days=1)
+        meal = MealEntry.objects.get(date=day)
+        meal.solid_foods = [{"grams": "15", "kcal": "86", "carbs": "20"}]
+        meal.save()
+        for url, prefix in (("analytics", "daily_"), ("feeding_performance", "")):
+            with self.subTest(url=url):
+                response = self.client.get(reverse(url), {"period": "7"})
+                self.assertEqual(response.status_code, 200)
+                chart = response.context["chart_data"]
+                self.assertEqual(chart[prefix+"milk_kcal"][-2], 73.0)
+                self.assertEqual(chart[prefix+"solid_kcal"][-2], 12.9)
+                self.assertEqual(chart[prefix+"kcal"][-2], 85.9)

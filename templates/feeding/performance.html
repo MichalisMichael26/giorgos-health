@@ -71,7 +71,7 @@
     <div class="chart-card-head"><div><span>🔥</span><h2>Θερμίδες ανά ημέρα</h2></div><small>kcal · εκτίμηση</small></div>
     <div class="chart-wrap"><canvas id="feedingKcalChart"></canvas></div>
     <p class="chart-empty" id="feedingKcalEmpty" hidden>Δεν υπάρχουν ημέρες με πλήρη διατροφικά στοιχεία για αυτή την περίοδο.</p>
-    <p class="muted">Υπολογισμός με βάση τα πραγματικά ml που καταναλώθηκαν, συμπεριλαμβανομένης της σίτισης με ρινογαστρικό ή γαστροστομία. Οι ημέρες με ελλιπή στοιχεία παραμένουν κενές.</p>
+    <p class="muted">Εκτίμηση από το γάλα και τις στερεές τροφές που καταναλώθηκαν. Το γάλα μετρά μία φορά ανεξαρτήτως οδού χορήγησης. Οι ημέρες με ελλιπή στοιχεία παραμένουν κενές.</p>
 </section>
 <section class="panel">
     <div class="panel-head"><h2>Ημερήσια εικόνα</h2></div>
@@ -88,7 +88,7 @@
             <td data-label="Άγνωστη κατανομή">{% if row.count == 0 %}—{% else %}{{ row.route_unknown_ml }} ml{% if row.split_unknown_count %}<small class="module-subvalue">{{ row.split_unknown_count }} γεύμα(τα) χωρίς κατανομή</small>{% endif %}{% endif %}</td>
             <td data-label="Μ.ό.">{% if row.avg_consumed != None %}{{ row.avg_consumed }} ml{% else %}—{% endif %}</td>
             <td data-label="Ποσοστό">{% if row.intake_ratio != None %}{{ row.intake_ratio }}%{% else %}—{% endif %}</td>
-            <td data-label="Θερμίδες">{% if row.kcal != None %}{{ row.kcal|floatformat:1 }} kcal{% elif row.kcal_incomplete %}Ελλιπή στοιχεία{% else %}—{% endif %}</td>
+            <td data-label="Θερμίδες">{% if row.kcal != None %}{{ row.kcal|floatformat:1 }} kcal<small class="module-subvalue">Γάλα {{ row.milk_kcal|floatformat:1 }} · Στερεές {{ row.solid_kcal|floatformat:1 }}</small>{% elif row.kcal_incomplete %}Ελλιπή στοιχεία{% else %}—{% endif %}</td>
         </tr>
     {% endfor %}</tbody></table></div>
 </section>
@@ -129,10 +129,21 @@
         options: routeOptions
     });
     if (data.kcal.some(value => value !== null && value !== undefined)) {
+        const kcalOptions = options("kcal");
+        kcalOptions.plugins.legend = { display: true, position: "bottom" };
+        kcalOptions.plugins.tooltip.callbacks.label = ctx =>
+            `${ctx.dataset.label}: ${ctx.parsed.y} kcal`;
+        kcalOptions.plugins.tooltip.callbacks.footer = items =>
+            items.length ? `Σύνολο: ${data.kcal[items[0].dataIndex]} kcal` : "";
+        kcalOptions.scales.x = { stacked: true };
+        kcalOptions.scales.y.stacked = true;
         new Chart(document.getElementById("feedingKcalChart"), {
             type: "bar",
-            data: { labels: data.labels, datasets: [{ data: data.kcal, borderRadius: 7, maxBarThickness: 34 }] },
-            options: options("kcal")
+            data: { labels: data.labels, datasets: [
+                { label: "Γάλα", data: data.milk_kcal, backgroundColor: "#4b8bc7", stack: "energy", maxBarThickness: 34 },
+                { label: "Στερεές τροφές", data: data.solid_kcal, backgroundColor: "#e39b35", stack: "energy", maxBarThickness: 34 }
+            ] },
+            options: kcalOptions
         });
     } else {
         document.getElementById("feedingKcalChart").hidden = true;

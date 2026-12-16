@@ -352,7 +352,8 @@
             {% if energy_today.missing_count %}
             <small><strong>⚠️ Μερικό σύνολο:</strong> {{ energy_today.missing_count }} γεύμα/τα ({{ energy_today.missing_ml }} ml) χωρίς ασφαλή υπολογισμό. Δεν προσμετρώνται.</small>
             {% endif %}
-            <small>Frisolac AC + Maxijul · όχι ξεχωριστή διπλή πρόσληψη από μπιμπερό/ρινογαστρικό.</small>
+            {% if energy_today.has_data %}<small>Γάλα: ≈ {{ energy_today.milk_kcal|floatformat:"-1" }} kcal · Στερεές: ≈ {{ energy_today.solid_kcal|floatformat:"-1" }} kcal</small>{% endif %}
+            <small>Frisolac AC + Maxijul + καταγεγραμμένες στερεές τροφές · χωρίς διπλομέτρηση του γάλακτος της κρέμας.</small>
         </div>
         <div class="milk-guide-main">
             <span class="guide-kicker">Σήμερα μέχρι τώρα</span>

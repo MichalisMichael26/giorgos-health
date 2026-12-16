@@ -567,6 +567,8 @@ def feeding_performance(request):
         day_rows.append({
             "date": current,
             "kcal": float(energy["kcal"]) if energy and energy["complete"] else None,
+            "milk_kcal": float(energy["milk_kcal"]) if energy and energy["complete"] else None,
+            "solid_kcal": float(energy["solid_kcal"]) if energy and energy["complete"] else None,
             "kcal_incomplete": bool(energy and energy["missing_count"] > 0),
             **day_stats,
         })
@@ -581,6 +583,8 @@ def feeding_performance(request):
         "gastrostomy": [route_by_date[row["date"]]["gastrostomy"] for row in day_rows],
         "unknown": [route_by_date[row["date"]]["unknown"] for row in day_rows],
         "kcal": [row["kcal"] for row in day_rows],
+        "milk_kcal": [row["milk_kcal"] for row in day_rows],
+        "solid_kcal": [row["solid_kcal"] for row in day_rows],
         "kcal_missing_days": sum(1 for row in day_rows if row["kcal_incomplete"]),
         "ratio": [row["intake_ratio"] or 0 for row in day_rows],
     }
