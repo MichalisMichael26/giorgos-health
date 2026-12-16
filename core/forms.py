@@ -156,7 +156,7 @@ class MealEntryForm(forms.ModelForm):
                 self.initial[name] = previous.get(key)
             self.fields[f"solid_{i}_grams"].help_text = "Καταχώρισε μόνο όσα έφαγε, χωρίς το γάλα που καταγράφεται ήδη στα ml. Για δημητριακά: ισοδύναμο βάρος ξηρής σκόνης που καταναλώθηκε."
         ordered = [name for name in self.fields if name not in self.solid_field_names]
-        idx = ordered.index("status")
+        idx = ordered.index("offered_ml")
         self.order_fields(ordered[:idx] + self.solid_field_names + ordered[idx:])
 
         self.fields["prepared_volume_ml"].help_text = ("Όγκος ΟΛΗΣ της παρασκευής μετά την ανάμειξη, όχι μόνο τα ml που προσφέρθηκαν. " "Χρησιμοποίησε τον πραγματικό τελικό όγκο της συγκεκριμένης παρασκευής ώστε να υπολογίζονται σωστά οι θερμίδες.")

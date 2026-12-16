@@ -182,6 +182,10 @@ class RouteDefaultsTests(TestCase):
                 self.assertEqual(initial["oral_ml"], 205 - tube_expected)
                 self.assertEqual(initial["tube_route"], "gastrostomy" if tube_expected else "")
                 self.assertContains(response, 'data-new-meal-route-defaults="true"')
+                self.assertContains(response, 'name="solid_1_food"')
+                self.assertContains(response, 'Βρασμένη πατάτα')
+                names = list(response.context["form"].fields)
+                self.assertLess(names.index("solid_1_food"), names.index("offered_ml"))
 
         meal = MealEntry.objects.create(
             date=timezone.localdate(), scheduled_time=time(7, 30),

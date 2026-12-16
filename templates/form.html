@@ -56,14 +56,30 @@
         if (firstRow) {
             const details = document.createElement("details");
             const summary = document.createElement("summary");
-            summary.textContent = "🥣 Στερεές τροφές (προαιρετικά)";
+            summary.textContent = "🥣 Φαγητά / Στερεές τροφές — πάτησε για επιλογή";
+            details.style.cssText = "border:1px solid #a9c5d8;border-radius:12px;padding:12px;margin:12px 0";
+            summary.style.cssText = "font-weight:700;cursor:pointer;padding:6px 0";
             details.appendChild(summary);
             const hint = document.createElement("p");
             hint.className = "muted";
-            hint.textContent = "Καταγραφή πραγματικής κατανάλωσης. Δεν αλλάζει το προγραμματισμένο γεύμα ούτε υπολογίζει μείωση γάλακτος.";
+            hint.textContent = "Επίλεξε το φαγητό από τη λίστα και γράψε τα γραμμάρια που πραγματικά έφαγε. Το γάλα καταγράφεται χωριστά. Η μείωση γάλακτος δεν εφαρμόζεται αυτόματα.";
             details.appendChild(hint);
             firstRow.parentNode.insertBefore(details, firstRow);
-            details.open = solidInputs.some(el => el.value !== "" || el.getAttribute("aria-invalid") === "true");
+            const hasSolidData = () => solidInputs.some(el => el.value !== "" || el.getAttribute("aria-invalid") === "true");
+            const plannedTime = document.getElementById("id_scheduled_time");
+            const actualTime = document.getElementById("id_actual_time");
+            const usePlanned = document.getElementById("id_same_as_scheduled");
+            function syncSolidVisibility() {
+                const value = (usePlanned && !usePlanned.checked && actualTime?.value ? actualTime.value : plannedTime?.value) || "";
+                const match = value.match(/^(\d{1,2}):(\d{2})/);
+                const minutes = match ? Number(match[1]) * 60 + Number(match[2]) : null;
+                const overnight = minutes !== null && (minutes >= 18 * 60 + 50 || minutes <= 7 * 60 + 30);
+                details.open = hasSolidData() || !overnight;
+            }
+            syncSolidVisibility();
+            [plannedTime, actualTime, usePlanned].filter(Boolean).forEach(el => {
+                el.addEventListener("change", syncSolidVisibility);
+            });
             solidInputs.forEach(el => {
                 const row = el.closest("p");
                 if (row) {
