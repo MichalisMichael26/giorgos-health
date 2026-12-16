@@ -1660,19 +1660,26 @@ def meal_create(request):
         },
     )
 
-    try:
-        minimum_feed_ml = int(os.environ.get("GIORGOS_MIN_FEED_ML", "0") or 0)
-    except ValueError:
-        minimum_feed_ml = 0
-    try:
-        topup_after_minutes = int(os.environ.get("GIORGOS_TOPUP_AFTER_MINUTES", "0") or 0)
-    except ValueError:
-        topup_after_minutes = 0
+    # Milk-only targets are configurable privately and never apply to mixed meals.
+    # Record actual intake without blocking a lower intake or prescribing a top-up.
+    def configured_volume(key, fallback=0):
+        try:
+            return max(0, int(os.environ.get(key, str(fallback)) or 0))
+        except ValueError:
+            return fallback
 
-    if minimum_feed_ml:
-        extra = f" Κλινικός στόχος: περίπου ≥{minimum_feed_ml} ml ανά κύριο γεύμα."
-        if topup_after_minutes:
-            extra += f" Αν δεν συμπληρωθεί, νέα προσφορά μετά από {topup_after_minutes} λεπτά για συμπλήρωση."
+    milk_target_low = configured_volume("GIORGOS_MILK_ONLY_TARGET_MIN_ML")
+    milk_target_high = configured_volume("GIORGOS_MILK_ONLY_TARGET_MAX_ML")
+    milk_min_low = configured_volume("GIORGOS_MILK_ONLY_MIN_ML")
+    milk_min_high = configured_volume("GIORGOS_MILK_ONLY_MIN_MAX_ML")
+    if 0 < milk_min_low <= milk_min_high <= milk_target_low <= milk_target_high:
+        extra = (
+            f" Μόνο για γεύματα αποκλειστικά με γάλα: συνήθης στόχος "
+            f"{milk_target_low}–{milk_target_high} ml, "
+            f"ελάχιστο {milk_min_low}–{milk_min_high} ml. "
+            "Δεν εφαρμόζεται σε γεύματα με στερεές τροφές. "
+            "Καταχώρισε όσα πραγματικά καταναλώθηκαν."
+        )
         form.fields["consumed_ml"].help_text = (form.fields["consumed_ml"].help_text or "") + extra
 
     if form.is_valid():
