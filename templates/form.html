@@ -101,7 +101,8 @@
     const tubeRouteInput = document.getElementById("id_tube_route");
     let autoRouteUpdate = null;
     if (oralInput && tubeInput) {
-        const routeRow = tubeRouteInput ? tubeRouteInput.closest("p") : null;
+        const directGastrostomy = tubeRouteInput?.type === "hidden";
+        const routeRow = tubeRouteInput && !directGastrostomy ? tubeRouteInput.closest("p") : null;
         const note = document.createElement("small");
         note.className = "meal-calculation-note";
         note.setAttribute("aria-live", "polite");
@@ -111,6 +112,7 @@
             const hasTube = tubeInput.value !== "" && Number(tubeInput.value) > 0;
             if (routeRow) routeRow.hidden = !hasTube;
             if (!hasTube && tubeRouteInput) tubeRouteInput.value = "";
+            if (hasTube && directGastrostomy) tubeRouteInput.value = "gastrostomy";
         }
         function syncRouteTotals() {
             syncRouteVisibility();
@@ -139,7 +141,7 @@
             if (remaining && offered && offered.value !== "") {
                 remaining.value = String(Number(offered.value) - total);
             }
-            note.textContent = "Από στόμα " + oral + " ml + μέσω σωλήνα " + tube + " ml = " + total + " ml συνολικά.";
+            note.textContent = "Από στόμα " + oral + " ml + " + (directGastrostomy ? "γαστροστομία " : "μέσω σωλήνα ") + tube + " ml = " + total + " ml συνολικά.";
         }
         // Defaults apply only to a new, unsubmitted meal. An edited existing
         // record or an invalid POST must retain its explicitly entered amounts.

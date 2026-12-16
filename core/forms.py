@@ -130,12 +130,22 @@ class MealEntryForm(forms.ModelForm):
             "notes",
         ])
 
-        # Legacy route remains readable/editable only for existing NG records.
+        # A current tube amount always means gastrostomy. Keep historical NG
+        # and unknown positive tube volumes distinct, without relabelling them.
+        self.legacy_tube_route = bool(self.instance.pk and (
+            self.instance.tube_route == "ngt" or
+            ((self.instance.tube_ml or 0) > 0 and not self.instance.tube_route)
+        ))
         if not (self.instance.pk and self.instance.tube_route == "ngt"):
             self.fields["tube_route"].choices = [
                 choice for choice in self.fields["tube_route"].choices
                 if choice[0] != "ngt"
             ]
+        if not self.legacy_tube_route:
+            self.fields["tube_route"].widget = forms.HiddenInput()
+            self.fields["tube_ml"].label = "Γαστροστομία (ml)"
+        else:
+            self.fields["tube_ml"].label = "Μέσω σωλήνα (ιστορική καταχώριση, ml)"
 
         # Three independent food rows; actual consumed grams, not offered grams.
         # Nutrient reference values must come from the label or an approved source.
@@ -165,7 +175,9 @@ class MealEntryForm(forms.ModelForm):
 
         self.fields["oral_ml"].help_text = "Πραγματικά ml από το στόμα. Βάλε 0 αν δεν ήπιε από το στόμα."
         self.fields["tube_ml"].help_text = "Πραγματικά ml μέσω γαστροστομίας. Βάλε 0 αν δεν χρησιμοποιήθηκε."
-        self.fields["tube_route"].help_text = "Αν τα ml μέσω σωλήνα είναι πάνω από 0, επίλεξε γαστροστομία."
+        self.fields["tube_route"].help_text = "Επιβεβαίωσε την οδό της ιστορικής καταχώρισης." if self.legacy_tube_route else ""
+        if self.legacy_tube_route:
+            self.fields["tube_ml"].help_text = "Διατήρησε την πραγματική ιστορική ποσότητα."
         self.fields["finished_time"].help_text = (
             "Προαιρετική καταγραφή. Δεν αλλάζει την ώρα του επόμενου γεύματος."
         )
@@ -245,9 +257,12 @@ class MealEntryForm(forms.ModelForm):
             allowed_routes = {"gastrostomy"}
             if self.instance.pk and self.instance.tube_route == "ngt":
                 allowed_routes.add("ngt")
-            if tube > 0 and route not in allowed_routes:
-                self.add_error("tube_route", "Επίλεξε γαστροστομία.")
-            if tube == 0:
+            if tube > 0:
+                if not self.legacy_tube_route:
+                    cleaned["tube_route"] = "gastrostomy"
+                elif route not in allowed_routes:
+                    self.add_error("tube_route", "Επιβεβαίωσε την ιστορική οδό σίτισης.")
+            else:
                 cleaned["tube_route"] = ""
         elif not legacy_unsplit and cleaned.get("status") != "missed" and total is not None:
             self.add_error(

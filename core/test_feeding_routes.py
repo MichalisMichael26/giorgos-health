@@ -45,11 +45,29 @@ class RouteFormTests(TestCase):
         self.assertTrue(form.is_valid(), form.errors)
         self.assertFalse(form.save().nasogastric_tube_used)
 
-    def test_reject_mismatch_and_tube_without_route(self):
+    def test_reject_mismatch_and_infer_gastrostomy_without_route(self):
         self.assertFalse(MealEntryForm(data=meal_data(oral_ml="70")).is_valid())
         form = MealEntryForm(data=meal_data(tube_route=""))
-        self.assertFalse(form.is_valid())
-        self.assertIn("tube_route", form.errors)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.save().tube_route, "gastrostomy")
+        self.assertTrue(form.fields["tube_route"].widget.is_hidden)
+        self.assertEqual(form.fields["tube_ml"].label, "Γαστροστομία (ml)")
+
+    def test_zero_tube_clears_route(self):
+        form = MealEntryForm(data=meal_data(oral_ml="200", tube_ml="0"))
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.save().tube_route, "")
+
+    def test_historical_ng_route_stays_editable(self):
+        meal = MealEntry.objects.create(
+            date=timezone.localdate(), scheduled_time=time(12, 0),
+            consumed_ml=200, offered_ml=205, remaining_ml=5,
+            oral_ml=80, tube_ml=120, tube_route="ngt", nasogastric_tube_used=True,
+        )
+        form = MealEntryForm(data=meal_data(tube_route="ngt"), instance=meal)
+        self.assertFalse(form.fields["tube_route"].widget.is_hidden)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.save().tube_route, "ngt")
 
     def test_new_entry_requires_breakdown(self):
         form = MealEntryForm(data=meal_data(oral_ml="", tube_ml="", tube_route=""))
