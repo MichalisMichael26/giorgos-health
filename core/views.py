@@ -1635,7 +1635,10 @@ def meal_create(request):
     suggested_local = timezone.localtime(suggested_dt)
     suggested_time = suggested_local.time().replace(second=0, microsecond=0)
     default_volume = int(os.environ.get("GIORGOS_PREPARED_FEED_ML", "205"))
-    route_defaults = default_meal_route(suggested_time, default_volume)
+    # Prepared batch size and the offered portion are distinct quantities.
+    # Retain existing defaults unless the private deployment is configured.
+    offered_volume = int(os.environ.get("GIORGOS_OFFERED_FEED_ML", str(default_volume)))
+    route_defaults = default_meal_route(suggested_time, offered_volume)
 
     form = MealEntryForm(
         request.POST or None,
@@ -1644,9 +1647,9 @@ def meal_create(request):
             "scheduled_time": suggested_time,
             "actual_time": suggested_time,
             "same_as_scheduled": True,
-            "offered_ml": default_volume,
+            "offered_ml": offered_volume,
             "remaining_ml": 0,
-            "consumed_ml": default_volume,
+            "consumed_ml": offered_volume,
             **route_defaults,
             "prepared_volume_ml": default_volume,
             "formula": os.environ.get("GIORGOS_FORMULA_SCOOPS_PER_FEED", "6"),

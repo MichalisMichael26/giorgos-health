@@ -49,6 +49,35 @@
         }
     }
 
+    // Optional solid-food logging; keep milk-only forms compact, including overnight.
+    const solidInputs = Array.from(document.querySelectorAll('[id^="id_solid_"]'));
+    if (solidInputs.length) {
+        const firstRow = solidInputs[0].closest("p");
+        if (firstRow) {
+            const details = document.createElement("details");
+            const summary = document.createElement("summary");
+            summary.textContent = "🥣 Στερεές τροφές (προαιρετικά)";
+            details.appendChild(summary);
+            const hint = document.createElement("p");
+            hint.className = "muted";
+            hint.textContent = "Καταγραφή πραγματικής κατανάλωσης. Δεν αλλάζει το προγραμματισμένο γεύμα ούτε υπολογίζει μείωση γάλακτος.";
+            details.appendChild(hint);
+            firstRow.parentNode.insertBefore(details, firstRow);
+            details.open = solidInputs.some(el => el.value !== "" || el.getAttribute("aria-invalid") === "true");
+            solidInputs.forEach(el => {
+                const row = el.closest("p");
+                if (row) {
+                    const errors = row.previousElementSibling;
+                    if (errors?.classList.contains("errorlist")) {
+                        details.appendChild(errors);
+                        details.open = true;
+                    }
+                    details.appendChild(row);
+                }
+            });
+        }
+    }
+
     // Explicit feeding routes. Only entered values can establish a breakdown;
     // do not auto-fill historic unknown amounts when editing old entries.
     const oralInput = document.getElementById("id_oral_ml");
