@@ -35,6 +35,14 @@ class RouteFormTests(TestCase):
         self.assertEqual(meal.tube_route, "gastrostomy")
         self.assertFalse(meal.nasogastric_tube_used)
 
+    def test_solid_food_reference_is_saved_without_manual_nutrients(self):
+        form = MealEntryForm(data=meal_data(solid_1_food="potato", solid_1_grams="15"))
+        self.assertTrue(form.is_valid(), form.errors)
+        meal = form.save()
+        self.assertEqual(meal.solid_foods[0]["kcal"], "86")
+        self.assertEqual(meal.solid_foods[0]["grams"], "15")
+        self.assertEqual(meal.consumed_ml, 200)
+
     def test_new_ng_route_is_rejected(self):
         form = MealEntryForm(data=meal_data(tube_route="ngt"))
         self.assertFalse(form.is_valid())

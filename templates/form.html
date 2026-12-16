@@ -13,6 +13,11 @@
         <span>Ημέρα:</span>
         <strong id="weekday-preview-value"></strong>
     </div>
+    {% if form.solid_field_names %}
+      {{ form.solid_catalog|json_script:"solid-food-catalog" }}
+      {{ form.solid_equivalents|json_script:"solid-food-equivalents" }}
+      {{ form.solid_milk_target|json_script:"solid-milk-target" }}
+    {% endif %}
     <form method="post" id="entry-form" enctype="multipart/form-data">
         {% csrf_token %}
         {{ form.as_p }}
@@ -49,48 +54,145 @@
         }
     }
 
-    // Optional solid-food logging; keep milk-only forms compact, including overnight.
+    // Compact optional food picker. Clinical references never overwrite actual
+    // milk intake, and nutrition estimates never determine glucose replacement.
     const solidInputs = Array.from(document.querySelectorAll('[id^="id_solid_"]'));
     if (solidInputs.length) {
         const firstRow = solidInputs[0].closest("p");
         if (firstRow) {
+            const parse = id => JSON.parse(document.getElementById(id)?.textContent || "{}");
+            const catalog = parse("solid-food-catalog");
+            const equivalents = parse("solid-food-equivalents");
+            const target = parse("solid-milk-target");
             const details = document.createElement("details");
             const summary = document.createElement("summary");
-            summary.textContent = "🥣 Φαγητά / Στερεές τροφές — πάτησε για επιλογή";
+            summary.textContent = "🥣 Φαγητό / στερεές τροφές";
             details.style.cssText = "border:1px solid #a9c5d8;border-radius:12px;padding:12px;margin:12px 0";
             summary.style.cssText = "font-weight:700;cursor:pointer;padding:6px 0";
             details.appendChild(summary);
             const hint = document.createElement("p");
             hint.className = "muted";
-            hint.textContent = "Επίλεξε το φαγητό από τη λίστα και γράψε τα γραμμάρια που πραγματικά έφαγε. Το γάλα καταγράφεται χωριστά. Η μείωση γάλακτος δεν εφαρμόζεται αυτόματα.";
+            hint.textContent = "Επίλεξε τρόφιμο και ποσότητα που έφαγε. Οι θερμίδες είναι εκτιμήσεις και δεν καθορίζουν τη μείωση του γάλακτος.";
             details.appendChild(hint);
             firstRow.parentNode.insertBefore(details, firstRow);
-            const hasSolidData = () => solidInputs.some(el => el.value !== "" || el.getAttribute("aria-invalid") === "true");
+            const rows = [];
+            const ids = [...new Set(solidInputs.map(el => el.id.split("_")[2]))];
+            for (const id of ids) {
+                const get = key => document.getElementById("id_solid_" + id + "_" + key);
+                const food = get("food"), grams = get("grams"), kcal = get("kcal"), carbs = get("carbs");
+                if (!food || !grams || !kcal || !carbs) continue;
+                const group = document.createElement("div");
+                group.style.cssText = "border-top:1px solid #cbd5e1;padding:8px 0";
+                const extra = document.createElement("details");
+                const extraSummary = document.createElement("summary");
+                extraSummary.textContent = "Διατροφικές τιμές (εκτίμηση / διόρθωση από ετικέτα)";
+                extra.appendChild(extraSummary);
+                const feedback = document.createElement("p");
+                feedback.className = "meal-calculation-note";
+                feedback.setAttribute("aria-live","polite");
+                const move = (el, destination) => {
+                    const row = el.closest("p");
+                    if (!row) return;
+                    const errors = row.previousElementSibling;
+                    if (errors?.classList.contains("errorlist")) {
+                        destination.appendChild(errors);
+                        extra.open = true;
+                        details.open = true;
+                    }
+                    destination.appendChild(row);
+                };
+                move(food,group); move(grams,group); move(kcal,extra); move(carbs,extra);
+                group.appendChild(feedback);
+                group.appendChild(extra);
+                details.appendChild(group);
+                const row = {food,grams,kcal,carbs,group,feedback,extra};
+                rows.push(row);
+                function refresh(useDefaults=false) {
+                    const item = catalog[food.value] || {};
+                    if (useDefaults) {
+                        kcal.value = item.kcal ?? "";
+                        carbs.value = item.carbs ?? "";
+                        grams.value = "";
+                    }
+                    const active = Boolean(food.value);
+                    if (grams.closest("p")) grams.closest("p").hidden = !active;
+                    extra.hidden = !active;
+                    feedback.hidden = !active;
+                    const amount = Number(grams.value);
+                    let message = "";
+                    if (active && grams.value !== "" && Number.isFinite(amount) && kcal.value !== "") {
+                        message = "≈ " + (amount * Number(kcal.value) / 100).toFixed(1) + " kcal από τη στερεά τροφή. ";
+                    }
+                    const eq = equivalents[food.value];
+                    if (active && eq && Array.isArray(eq.grams) && Array.isArray(eq.reductions)) {
+                        message += "Πλήρεις καθιερωμένες μερίδες κατά διαιτολόγο: " +
+                            eq.grams[0] + " g → −" + eq.reductions[0] + " ml, " +
+                            eq.grams[1] + " g → −" + eq.reductions[1] + " ml. ";
+                    } else if (active && food.value !== "other" && Object.keys(equivalents).length) {
+                        message += "Χωρίς μείωση γάλακτος σύμφωνα με το πλάνο. ";
+                    }
+                    feedback.textContent = message + (active ? (item.source || "") : "");
+                }
+                food.addEventListener("change",()=>{refresh(true); updateGuide();});
+                [grams,kcal,carbs].forEach(el=>el.addEventListener("input",()=>{refresh();updateGuide();}));
+                refresh();
+            }
+            const add = document.createElement("button");
+            add.type = "button";
+            add.className = "btn secondary";
+            add.textContent = "+ Προσθήκη τροφίμου";
+            details.appendChild(add);
+            let visible = Math.max(1,...rows.map((r,i)=>r.food.value || r.grams.value || r.group.querySelector(".errorlist") ? i+1 : 0));
+            const showRows = () => {
+                rows.forEach((r,i)=>r.group.hidden=i>=visible);
+                add.hidden=visible>=rows.length;
+            };
+            add.addEventListener("click",()=>{visible=Math.min(rows.length,visible+1);showRows();});
+            showRows();
+            const checkLabel = document.createElement("label");
+            const confirmed = document.createElement("input");
+            confirmed.type="checkbox";
+            checkLabel.appendChild(confirmed);
+            checkLabel.appendChild(document.createTextNode(" Καθιερωμένη ζυγισμένη μερίδα — καταναλώθηκε ολόκληρη"));
+            const guide = document.createElement("p");
+            guide.setAttribute("aria-live","polite");
+            guide.className="meal-calculation-note";
+            details.appendChild(checkLabel); details.appendChild(guide);
+            function updateGuide() {
+                const [lo,hi] = target.map(Number);
+                if (!(lo>0 && hi>=lo)) { guide.textContent="";return; }
+                const active = rows.filter(r=>r.food.value && r.grams.value!=="" && Number(r.grams.value)>0);
+                const starch = active.filter(r=>equivalents[r.food.value]);
+                let reduction = 0;
+                let unknown = active.some(r=>r.food.value==="other");
+                if (confirmed.checked && !unknown && starch.length===1) {
+                    const r=starch[0], e=equivalents[r.food.value];
+                    const idx=e.grams.findIndex(g=>Number(g)===Number(r.grams.value));
+                    if(idx>=0) reduction=Number(e.reductions[idx]);
+                    else unknown=true;
+                } else if(confirmed.checked && starch.length>1) unknown=true;
+                if (unknown) {
+                    guide.textContent="Δεν υπάρχει ασφαλής αυτόματος υπολογισμός για αυτή τη μερίδα/συνδυασμό. Ακολουθήστε τις εξατομικευμένες οδηγίες της διαιτολόγου.";
+                } else if(reduction>0) {
+                    guide.textContent="Βάσει της επιβεβαιωμένης πλήρους μερίδας: μείωση "+reduction+" ml · συνολικό γάλα γεύματος "+(lo-reduction)+"–"+(hi-reduction)+" ml (μαζί με το γάλα της κρέμας). Καταχώρισε χωριστά την πραγματική ποσότητα.";
+                } else {
+                    guide.textContent="Πρώτες δοκιμές ή τρόφιμα χωρίς ισοδύναμο: χωρίς αυτόματη μείωση γάλακτος. Σε μερική κατανάλωση ακολουθήστε τις γραπτές οδηγίες της διαιτολόγου.";
+                }
+            }
+            confirmed.addEventListener("change",updateGuide);
+            updateGuide();
             const plannedTime = document.getElementById("id_scheduled_time");
             const actualTime = document.getElementById("id_actual_time");
             const usePlanned = document.getElementById("id_same_as_scheduled");
             function syncSolidVisibility() {
                 const value = (usePlanned && !usePlanned.checked && actualTime?.value ? actualTime.value : plannedTime?.value) || "";
                 const match = value.match(/^(\d{1,2}):(\d{2})/);
-                const minutes = match ? Number(match[1]) * 60 + Number(match[2]) : null;
-                const overnight = minutes !== null && (minutes >= 18 * 60 + 50 || minutes <= 7 * 60 + 30);
-                details.open = hasSolidData() || !overnight;
+                const minutes = match ? Number(match[1])*60+Number(match[2]) : null;
+                const overnight = minutes!==null && (minutes>=18*60+50 || minutes<=7*60+30);
+                details.open = rows.some(r=>r.food.value || r.grams.value || r.group.querySelector(".errorlist")) || !overnight;
             }
             syncSolidVisibility();
-            [plannedTime, actualTime, usePlanned].filter(Boolean).forEach(el => {
-                el.addEventListener("change", syncSolidVisibility);
-            });
-            solidInputs.forEach(el => {
-                const row = el.closest("p");
-                if (row) {
-                    const errors = row.previousElementSibling;
-                    if (errors?.classList.contains("errorlist")) {
-                        details.appendChild(errors);
-                        details.open = true;
-                    }
-                    details.appendChild(row);
-                }
-            });
+            [plannedTime,actualTime,usePlanned].filter(Boolean).forEach(el=>el.addEventListener("change",syncSolidVisibility));
         }
     }
 
