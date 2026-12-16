@@ -36,7 +36,25 @@ jobs:
           python-version: "3.12"
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Collect static assets for template tests
+        run: python manage.py collectstatic --noinput
       - name: Django system check
         run: python manage.py check
-      - name: Test audit timezones and doctor log retention
-        run: python manage.py test core.test_log_retention core.test_dashboard_reminders --verbosity 2
+      - name: Prepare synthetic lab fixture for isolated CI database
+        run: |
+          python - <<'PY' >> "$GITHUB_ENV"
+          import json
+          # Fabricated values solely for disposable CI; no patient observations.
+          payload = {
+              "date": "2026-11-10",
+              "laboratory": "SYNTHETIC CI FIXTURE",
+              "records": [
+                  {"name": f"CI fixture {i:02}", "time": "10:13" if i < 18 else "10:14",
+                   "value": 1, "unit": "test"}
+                  for i in range(36)
+              ],
+          }
+          print("GIORGOS_LABS_IMPORT_20261110_JSON=" + json.dumps(payload, separators=(",", ":")))
+          PY
+      - name: Test audit timezones, doctor log retention and meal logging
+        run: python manage.py test core.test_log_retention core.test_dashboard_reminders core.test_feeding_routes core.test_meal_calories --verbosity 2

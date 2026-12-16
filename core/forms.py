@@ -37,6 +37,24 @@ class TimeInput(forms.TimeInput):
         super().__init__(attrs=attrs, format=format or "%H:%M")
 
 
+SOLID_FOOD_CHOICES = [
+    ("", "— Χωρίς στερεά —"),
+    ("rice_cereal", "Κρέμα ρυζιού χωρίς γάλα"),
+    ("oat_cereal", "Κρέμα βρώμης χωρίς γάλα"),
+    ("potato", "Βρασμένη πατάτα"),
+    ("red_lentils", "Κόκκινες φακές"),
+    ("chickpeas", "Ρεβίθια"), ("beans", "Φασόλια"),
+    ("zucchini", "Κολοκυθάκι"), ("broccoli", "Μπρόκολο"),
+    ("cauliflower", "Κουνουπίδι"), ("spinach", "Σπανάκι"),
+    ("green_beans", "Φασολάκια"), ("celery", "Σέλινο"),
+    ("cucumber", "Αγγούρι"), ("chicken", "Κοτόπουλο"),
+    ("turkey", "Γαλοπούλα"), ("beef", "Μοσχάρι"),
+    ("lamb", "Αρνί"), ("white_fish", "Λευκό ψάρι"),
+    ("egg", "Αυγό"), ("olive_oil", "Ελαιόλαδο"),
+    ("other", "Άλλο"),
+]
+
+
 class MealEntryForm(forms.ModelForm):
     same_as_scheduled = forms.BooleanField(
         required=False,
@@ -112,13 +130,42 @@ class MealEntryForm(forms.ModelForm):
             "notes",
         ])
 
-        self.fields["prepared_volume_ml"].help_text = ("Όγκος ΟΛΗΣ της παρασκευής μετά την ανάμειξη, όχι μόνο τα ml που προσφέρθηκαν. " "Για το επιβεβαιωμένο πλάνο είναι 205 ml. Αν η παρασκευή διαφέρει, άλλαξέ το ώστε να υπολογίζονται σωστά οι θερμίδες.")
+        # Legacy route remains readable/editable only for existing NG records.
+        if not (self.instance.pk and self.instance.tube_route == "ngt"):
+            self.fields["tube_route"].choices = [
+                choice for choice in self.fields["tube_route"].choices
+                if choice[0] != "ngt"
+            ]
+
+        # Three independent food rows; actual consumed grams, not offered grams.
+        # Nutrient reference values must come from the label or an approved source.
+        saved_foods = self.instance.solid_foods or []
+        self.solid_field_names = []
+        for i in range(1, max(3, len(saved_foods)) + 1):
+            previous = saved_foods[i - 1] if i <= len(saved_foods) else {}
+            fields = {
+                "food": forms.ChoiceField(choices=SOLID_FOOD_CHOICES, required=False, label=f"Στερεά {i} — τρόφιμο"),
+                "grams": forms.DecimalField(required=False, min_value=0, max_value=2000, max_digits=5, decimal_places=1, label=f"Στερεά {i} — γραμμάρια που έφαγε"),
+                "kcal": forms.DecimalField(required=False, min_value=0, max_value=900, max_digits=5, decimal_places=1, label=f"Στερεά {i} — kcal ανά 100 g (ετικέτα/εγκεκριμένη πηγή)"),
+                "carbs": forms.DecimalField(required=False, min_value=0, max_value=100, max_digits=4, decimal_places=1, label=f"Στερεά {i} — υδατάνθρακες ανά 100 g (ετικέτα/εγκεκριμένη πηγή)"),
+            }
+            for key, field in fields.items():
+                name = f"solid_{i}_{key}"
+                self.fields[name] = field
+                self.solid_field_names.append(name)
+                self.initial[name] = previous.get(key)
+            self.fields[f"solid_{i}_grams"].help_text = "Καταχώρισε μόνο όσα έφαγε, χωρίς το γάλα που καταγράφεται ήδη στα ml. Για δημητριακά: ισοδύναμο βάρος ξηρής σκόνης που καταναλώθηκε."
+        ordered = [name for name in self.fields if name not in self.solid_field_names]
+        idx = ordered.index("status")
+        self.order_fields(ordered[:idx] + self.solid_field_names + ordered[idx:])
+
+        self.fields["prepared_volume_ml"].help_text = ("Όγκος ΟΛΗΣ της παρασκευής μετά την ανάμειξη, όχι μόνο τα ml που προσφέρθηκαν. " "Χρησιμοποίησε τον πραγματικό τελικό όγκο της συγκεκριμένης παρασκευής ώστε να υπολογίζονται σωστά οι θερμίδες.")
         self.fields["formula"].help_text = "Πόσες κοφτές μεζούρες Frisolac AC βάλατε σε όλη την παρασκευή (1 = 4,33 g)."
         self.fields["supplement"].help_text = "Πόσες κουταλιές Super Soluble Maxijul στην παρασκευή (1 = 5 g). Αν δεν βάλατε, γράψτε 0."
 
         self.fields["oral_ml"].help_text = "Πραγματικά ml από το στόμα. Βάλε 0 αν δεν ήπιε από το στόμα."
-        self.fields["tube_ml"].help_text = "Πραγματικά ml από ρινογαστρικό/γαστροστομία. Βάλε 0 αν δεν χρησιμοποιήθηκε."
-        self.fields["tube_route"].help_text = "Αν τα ml μέσω σωλήνα είναι πάνω από 0, επίλεξε ρινογαστρικό ή γαστροστομία."
+        self.fields["tube_ml"].help_text = "Πραγματικά ml μέσω γαστροστομίας. Βάλε 0 αν δεν χρησιμοποιήθηκε."
+        self.fields["tube_route"].help_text = "Αν τα ml μέσω σωλήνα είναι πάνω από 0, επίλεξε γαστροστομία."
         self.fields["finished_time"].help_text = (
             "Προαιρετική καταγραφή. Δεν αλλάζει την ώρα του επόμενου γεύματος."
         )
@@ -195,8 +242,11 @@ class MealEntryForm(forms.ModelForm):
                     "oral_ml",
                     "Το άθροισμα από στόμα + σωλήνα πρέπει να ισούται με τα συνολικά ml.",
                 )
-            if tube > 0 and route not in {"ngt", "gastrostomy"}:
-                self.add_error("tube_route", "Επίλεξε ρινογαστρικό ή γαστροστομία.")
+            allowed_routes = {"gastrostomy"}
+            if self.instance.pk and self.instance.tube_route == "ngt":
+                allowed_routes.add("ngt")
+            if tube > 0 and route not in allowed_routes:
+                self.add_error("tube_route", "Επίλεξε γαστροστομία.")
             if tube == 0:
                 cleaned["tube_route"] = ""
         elif not legacy_unsplit and cleaned.get("status") != "missed" and total is not None:
@@ -204,10 +254,32 @@ class MealEntryForm(forms.ModelForm):
                 "oral_ml",
                 "Συμπλήρωσε τα ml από στόμα και από σωλήνα (0 αν δεν χρησιμοποιήθηκε).",
             )
+        solid_foods = []
+        for i in range(1, len(self.solid_field_names) // 4 + 1):
+            prefix = f"solid_{i}_"
+            food = cleaned.get(prefix + "food")
+            grams = cleaned.get(prefix + "grams")
+            kcal = cleaned.get(prefix + "kcal")
+            carbs = cleaned.get(prefix + "carbs")
+            if not food:
+                if any(value is not None for value in (grams, kcal, carbs)):
+                    self.add_error(prefix + "food", "Επίλεξε τρόφιμο.")
+                continue
+            if grams is None:
+                self.add_error(prefix + "grams", "Καταχώρισε την πραγματική ποσότητα που καταναλώθηκε (0 αν δεν έφαγε).")
+                continue
+            solid_foods.append({
+                "food": food, "label": dict(SOLID_FOOD_CHOICES)[food],
+                "grams": str(grams),
+                "kcal": str(kcal) if kcal is not None else None,
+                "carbs": str(carbs) if carbs is not None else None,
+            })
+        cleaned["solid_foods"] = solid_foods
         return cleaned
 
     def save(self, commit=True):
         meal = super().save(commit=False)
+        meal.solid_foods = self.cleaned_data["solid_foods"]
         if meal.oral_ml is not None or meal.tube_ml is not None:
             meal.nasogastric_tube_used = (
                 (meal.tube_ml or 0) > 0 and meal.tube_route == "ngt"

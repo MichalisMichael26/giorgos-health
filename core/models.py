@@ -41,6 +41,7 @@ class MealEntry(models.Model):
         "Οδός σίτισης μέσω σωλήνα", max_length=16,
         choices=TUBE_ROUTE_CHOICES, blank=True, default="",
     )
+    solid_foods = models.JSONField("Στερεές τροφές", default=list, blank=True)
     formula = models.CharField("Formula", max_length=120, blank=True)
     supplement = models.CharField("Maxijul (κουταλιές — 1 κουταλιά = 5 g)", max_length=120, blank=True)
     status = models.CharField(

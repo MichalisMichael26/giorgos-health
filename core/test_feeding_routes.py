@@ -20,7 +20,7 @@ def meal_data(**updates):
         "scheduled_time": "12:00", "actual_time": "12:00",
         "status": "partial", "offered_ml": "205", "remaining_ml": "5",
         "consumed_ml": "200", "oral_ml": "80", "tube_ml": "120",
-        "tube_route": "ngt",
+        "tube_route": "gastrostomy",
     }
     values.update(updates)
     return values
@@ -32,8 +32,13 @@ class RouteFormTests(TestCase):
         self.assertTrue(form.is_valid(), form.errors)
         meal = form.save()
         self.assertEqual((meal.oral_ml, meal.tube_ml, meal.consumed_ml), (80, 120, 200))
-        self.assertEqual(meal.tube_route, "ngt")
-        self.assertTrue(meal.nasogastric_tube_used)
+        self.assertEqual(meal.tube_route, "gastrostomy")
+        self.assertFalse(meal.nasogastric_tube_used)
+
+    def test_new_ng_route_is_rejected(self):
+        form = MealEntryForm(data=meal_data(tube_route="ngt"))
+        self.assertFalse(form.is_valid())
+        self.assertIn("tube_route", form.errors)
 
     def test_gastrostomy_does_not_enable_legacy_ng_checkbox(self):
         form = MealEntryForm(data=meal_data(tube_route="gastrostomy"))
