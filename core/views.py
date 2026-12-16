@@ -1648,7 +1648,14 @@ def meal_create(request):
     # Prepared batch size and the offered portion are distinct quantities.
     # Retain existing defaults unless the private deployment is configured.
     offered_volume = int(os.environ.get("GIORGOS_OFFERED_FEED_ML", str(default_volume)))
-    route_defaults = default_meal_route(suggested_time, offered_volume)
+    # The offered amount is not the consumed amount. Keep the existing
+    # configured intake prefill independent of the bottle offered.
+    try:
+        intake_prefill = int(os.environ.get("GIORGOS_MEAL_INTAKE_PREFILL_ML", str(offered_volume)))
+    except ValueError:
+        intake_prefill = offered_volume
+    intake_prefill = max(0, min(offered_volume, intake_prefill))
+    route_defaults = default_meal_route(suggested_time, intake_prefill)
 
     form = MealEntryForm(
         request.POST or None,
@@ -1658,8 +1665,8 @@ def meal_create(request):
             "actual_time": suggested_time,
             "same_as_scheduled": True,
             "offered_ml": offered_volume,
-            "remaining_ml": 0,
-            "consumed_ml": offered_volume,
+            "remaining_ml": offered_volume - intake_prefill,
+            "consumed_ml": intake_prefill,
             **route_defaults,
             "prepared_volume_ml": default_volume,
             "formula": os.environ.get("GIORGOS_FORMULA_SCOOPS_PER_FEED", "6"),

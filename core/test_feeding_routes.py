@@ -223,6 +223,25 @@ class RouteDefaultsTests(TestCase):
         self.assertEqual(response.context["form"].instance.oral_ml, 100)
         self.assertEqual(response.context["form"].instance.tube_ml, 20)
 
+    def test_offered_volume_is_independent_of_intake_prefill(self):
+        for at, oral, tube in ((time(12, 0), 135, 0), (time(2, 0), 0, 135)):
+            with self.subTest(at=at):
+                due = timezone.make_aware(datetime.combine(timezone.localdate(), at))
+                with patch.dict("os.environ", {
+                    "GIORGOS_PREPARED_FEED_ML": "205",
+                    "GIORGOS_OFFERED_FEED_ML": "205",
+                    "GIORGOS_MEAL_INTAKE_PREFILL_ML": "135",
+                }), patch("core.views.next_scheduled_datetime", return_value=due):
+                    response = self.client.get(reverse("meal_create"))
+                self.assertEqual(response.status_code, 200)
+                initial = response.context["form"].initial
+                self.assertEqual(initial["offered_ml"], 205)
+                self.assertEqual(initial["prepared_volume_ml"], 205)
+                self.assertEqual(initial["consumed_ml"], 135)
+                self.assertEqual(initial["remaining_ml"], 70)
+                self.assertEqual(initial["oral_ml"], oral)
+                self.assertEqual(initial["tube_ml"], tube)
+
     def test_invalid_post_keeps_user_values(self):
         data = meal_data(oral_ml="150", tube_ml="100")
         response = self.client.post(reverse("meal_create"), data)
