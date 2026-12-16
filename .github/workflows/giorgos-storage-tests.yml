@@ -36,6 +36,8 @@ jobs:
           python-version: "3.12"
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Collect static assets for template tests
+        run: python manage.py collectstatic --noinput
       - name: Django system check
         run: python manage.py check
       - name: Prepare synthetic lab fixture for isolated CI database
