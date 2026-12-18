@@ -70,8 +70,8 @@
 <section class="chart-card">
     <div class="chart-card-head"><div><span>🔥</span><h2>Θερμίδες ανά ημέρα</h2></div><small>kcal · εκτίμηση</small></div>
     <div class="chart-wrap"><canvas id="feedingKcalChart"></canvas></div>
-    <p class="chart-empty" id="feedingKcalEmpty" hidden>Δεν υπάρχουν ημέρες με πλήρη διατροφικά στοιχεία για αυτή την περίοδο.</p>
-    <p class="muted">Εκτίμηση από το γάλα και τις στερεές τροφές που καταναλώθηκαν. Το γάλα μετρά μία φορά ανεξαρτήτως οδού χορήγησης. Οι ημέρες με ελλιπή στοιχεία παραμένουν κενές.</p>
+    <p class="chart-empty" id="feedingKcalEmpty" hidden>Δεν υπάρχουν υπολογίσιμες θερμίδες για αυτή την περίοδο.</p>
+    <p class="muted">Frisolac AC, Maxijul και στερεές τροφές που καταναλώθηκαν. Το γάλα μετρά μία φορά ανεξαρτήτως οδού χορήγησης. Οι πιο ανοιχτές στήλες και το * δίπλα στην ημερομηνία σημαίνουν μερικό σύνολο (λείπουν στοιχεία), όχι πλήρη ημερήσια πρόσληψη.</p>
 </section>
 <section class="panel">
     <div class="panel-head"><h2>Ημερήσια εικόνα</h2></div>
@@ -88,7 +88,7 @@
             <td data-label="Άγνωστη κατανομή">{% if row.count == 0 %}—{% else %}{{ row.route_unknown_ml }} ml{% if row.split_unknown_count %}<small class="module-subvalue">{{ row.split_unknown_count }} γεύμα(τα) χωρίς κατανομή</small>{% endif %}{% endif %}</td>
             <td data-label="Μ.ό.">{% if row.avg_consumed != None %}{{ row.avg_consumed }} ml{% else %}—{% endif %}</td>
             <td data-label="Ποσοστό">{% if row.intake_ratio != None %}{{ row.intake_ratio }}%{% else %}—{% endif %}</td>
-            <td data-label="Θερμίδες">{% if row.kcal != None %}{{ row.kcal|floatformat:1 }} kcal<small class="module-subvalue">Γάλα {{ row.milk_kcal|floatformat:1 }} · Στερεές {{ row.solid_kcal|floatformat:1 }}</small>{% elif row.kcal_incomplete %}Ελλιπή στοιχεία{% else %}—{% endif %}</td>
+            <td data-label="Θερμίδες">{% if row.known_kcal != None %}{{ row.known_kcal|floatformat:1 }} kcal{% if row.kcal_incomplete %}<small class="module-subvalue">Μερικό σύνολο · Ελλιπή στοιχεία</small>{% endif %}<small class="module-subvalue">Frisolac AC {{ row.known_frisolac_kcal|default_if_none:"—" }} · Maxijul {{ row.known_maxijul_kcal|default_if_none:"—" }} · Στερεές {{ row.known_solid_kcal|default_if_none:"—" }}</small>{% elif row.kcal_incomplete %}Ελλιπή στοιχεία{% else %}—{% endif %}</td>
         </tr>
     {% endfor %}</tbody></table></div>
 </section>
@@ -128,20 +128,21 @@
         },
         options: routeOptions
     });
-    if (data.kcal.some(value => value !== null && value !== undefined)) {
+    if (data.known_kcal.some(value => value !== null && value !== undefined)) {
         const kcalOptions = options("kcal");
         kcalOptions.plugins.legend = { display: true, position: "bottom" };
         kcalOptions.plugins.tooltip.callbacks.label = ctx =>
             `${ctx.dataset.label}: ${ctx.parsed.y} kcal`;
         kcalOptions.plugins.tooltip.callbacks.footer = items =>
-            items.length ? `Σύνολο: ${data.kcal[items[0].dataIndex]} kcal` : "";
+            items.length ? `${data.chart_incomplete[items[0].dataIndex] ? "Μερικό σύνολο (ελλιπή στοιχεία)" : "Σύνολο καταγραφών"}: ${data.known_kcal[items[0].dataIndex]} kcal` : "";
         kcalOptions.scales.x = { stacked: true };
         kcalOptions.scales.y.stacked = true;
         new Chart(document.getElementById("feedingKcalChart"), {
             type: "bar",
-            data: { labels: data.labels, datasets: [
-                { label: "Γάλα", data: data.milk_kcal, backgroundColor: "#4b8bc7", stack: "energy", maxBarThickness: 34 },
-                { label: "Στερεές τροφές", data: data.solid_kcal, backgroundColor: "#e39b35", stack: "energy", maxBarThickness: 34 }
+            data: { labels: data.labels.map((label, i) => label + (data.chart_incomplete[i] ? " *" : "")), datasets: [
+                { label: "Frisolac AC", data: data.known_frisolac_kcal, backgroundColor: ctx => data.chart_incomplete[ctx.dataIndex] ? "#4b8bc780" : "#4b8bc7", stack: "energy", maxBarThickness: 34 },
+                { label: "Maxijul", data: data.known_maxijul_kcal, backgroundColor: ctx => data.chart_incomplete[ctx.dataIndex] ? "#6b5bd280" : "#6b5bd2", stack: "energy", maxBarThickness: 34 },
+                { label: "Στερεές τροφές", data: data.known_solid_kcal, backgroundColor: ctx => data.chart_incomplete[ctx.dataIndex] ? "#e39b3580" : "#e39b35", stack: "energy", maxBarThickness: 34 }
             ] },
             options: kcalOptions
         });
@@ -152,3 +153,4 @@
 })();
 </script>
 {% endblock %}
+

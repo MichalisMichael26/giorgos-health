@@ -76,74 +76,124 @@ def _quantity_in_scoops(value, scoop_size_g, *, empty_is_zero=False):
     return quantity if Decimal("0") <= quantity <= Decimal("30") else None
 
 
-def estimate_meal_energy(meal):
-    """Estimate consumed dry-powder kcal/carbs by volume fraction.
-
-    Includes recorded solid foods when their nutrient reference is known.
-    A reported ml amount must be the combined milk volume across all routes,
-    including milk consumed as part of a cereal preparation (once only).
-    This intentionally never double-counts the same ml by feeding route.
-    """
-    missing = {"kcal": None, "carbs_g": None, "frisolac_kcal": None,
-               "maxijul_kcal": None, "prepared_volume_ml": None, "reason": "incomplete"}
-    if meal.status == "missed" or meal.consumed_ml is None:
-        return missing
-
-    formula_scoops = _quantity_in_scoops(getattr(meal, "formula", ""), Decimal("4.33"))
-    maxijul_scoops = _quantity_in_scoops(
-        getattr(meal, "supplement", ""), Decimal("5"), empty_is_zero=True
-    )
+def _milk_nutrition(meal):
+    """Unrounded milk nutrients; a zero recorded intake needs no recipe."""
+    raw = meal.consumed_ml
+    if raw is None:
+        return None
+    consumed = Decimal(str(raw))
+    if not consumed.is_finite() or consumed < 0:
+        return None
+    if consumed == 0:
+        return (Decimal("0"), Decimal("0"), Decimal("0"), None)
+    formula_scoops = _quantity_in_scoops(getattr(meal, "formula", ""), PRODUCTS[0]["scoop_g"])
+    maxijul_scoops = _quantity_in_scoops(getattr(meal, "supplement", ""), PRODUCTS[1]["scoop_g"], empty_is_zero=True)
     if formula_scoops is None or maxijul_scoops is None or formula_scoops <= 0:
-        return missing
-
-    prepared_volume = getattr(meal, "prepared_volume_ml", None)
-    if prepared_volume is None:
-        prepared_volume = KNOWN_PREPARATIONS_ML.get((formula_scoops, maxijul_scoops))
-    if prepared_volume is None:
-        return missing
-    prepared_volume = Decimal(str(prepared_volume))
-    if prepared_volume <= 0:
-        return missing
-
-    consumed = Decimal(str(meal.consumed_ml))
-    if consumed < 0:
-        return missing
+        return None
+    volume = getattr(meal, "prepared_volume_ml", None)
+    if volume is None:
+        volume = KNOWN_PREPARATIONS_ML.get((formula_scoops, maxijul_scoops))
+    if volume is None:
+        return None
+    volume = Decimal(str(volume))
+    if not volume.is_finite() or volume <= 0:
+        return None
     formula_g = formula_scoops * PRODUCTS[0]["scoop_g"]
     maxijul_g = maxijul_scoops * PRODUCTS[1]["scoop_g"]
-    frisolac_kcal = formula_g * PRODUCTS[0]["kcal_per_100g"] / Decimal("100")
-    maxijul_kcal = maxijul_g * PRODUCTS[1]["kcal_per_100g"] / Decimal("100")
-    carbs = (
-        formula_g * PRODUCTS[0]["carbs_per_100g"]
-        + maxijul_g * PRODUCTS[1]["carbs_per_100g"]
-    ) / Decimal("100")
-    portion = consumed / prepared_volume
-    one_decimal = lambda x: x.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
-    solid_kcal = Decimal("0")
-    solid_carbs = Decimal("0")
-    for item in getattr(meal, "solid_foods", []) or []:
+    portion = consumed / volume
+    return (
+        formula_g * PRODUCTS[0]["kcal_per_100g"] / 100 * portion,
+        maxijul_g * PRODUCTS[1]["kcal_per_100g"] / 100 * portion,
+        (formula_g * PRODUCTS[0]["carbs_per_100g"] + maxijul_g * PRODUCTS[1]["carbs_per_100g"]) / 100 * portion,
+        volume,
+    )
+
+
+def _solid_nutrition(meal, nutrient, upper):
+    """Return known nutrient sum and whether any solid entry is unknown."""
+    total = Decimal("0")
+    complete = True
+    known = False
+    foods = getattr(meal, "solid_foods", []) or []
+    for item in foods:
         try:
             grams = Decimal(str(item["grams"]))
             if not grams.is_finite() or grams < 0:
-                return missing
+                raise ValueError("Invalid grams")
             if grams == 0:
+                known = True
                 continue
-            kcal_per_100 = Decimal(str(item["kcal"]))
-            carbs_per_100 = Decimal(str(item["carbs"]))
-            if not (kcal_per_100.is_finite() and carbs_per_100.is_finite()
-                    and 0 <= kcal_per_100 <= 900 and 0 <= carbs_per_100 <= 100):
-                return missing
-            solid_kcal += grams * kcal_per_100 / 100
-            solid_carbs += grams * carbs_per_100 / 100
+            per_100 = Decimal(str(item[nutrient]))
+            if not per_100.is_finite() or not 0 <= per_100 <= upper:
+                raise ValueError("Invalid nutrient")
+            total += grams * per_100 / 100
+            known = True
         except (KeyError, TypeError, ValueError, ArithmeticError):
-            return missing
+            complete = False
+    return total, complete, known
+
+
+def _one_decimal(value):
+    return value.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+
+
+def estimate_meal_energy(meal):
+    """Estimate energy from the recorded milk volume and consumed solids once."""
+    missing = {"kcal": None, "carbs_g": None, "solid_kcal": None,
+               "frisolac_kcal": None, "maxijul_kcal": None,
+               "prepared_volume_ml": None, "reason": "incomplete"}
+    if meal.status == "missed":
+        return missing
+    milk = _milk_nutrition(meal)
+    if milk is None:
+        return missing
+    frisolac, maxijul, carbs, volume = milk
+    solid, solid_complete, _ = _solid_nutrition(meal, "kcal", 900)
+    solid_carbs, carbs_complete, _ = _solid_nutrition(meal, "carbs", 100)
+    if not solid_complete or not carbs_complete:
+        return missing
     return {
-        "kcal": one_decimal((frisolac_kcal + maxijul_kcal) * portion + solid_kcal),
-        "carbs_g": one_decimal(carbs * portion + solid_carbs),
-        "solid_kcal": one_decimal(solid_kcal),
-        "frisolac_kcal": one_decimal(frisolac_kcal * portion),
-        "maxijul_kcal": one_decimal(maxijul_kcal * portion),
-        "prepared_volume_ml": prepared_volume,
+        "kcal": _one_decimal(frisolac + maxijul + solid),
+        "carbs_g": _one_decimal(carbs + solid_carbs),
+        "solid_kcal": _one_decimal(solid),
+        "frisolac_kcal": _one_decimal(frisolac),
+        "maxijul_kcal": _one_decimal(maxijul),
+        "prepared_volume_ml": volume,
         "reason": "estimated",
+    }
+
+
+def chart_calorie_summary(meals):
+    """Plot documented components even when other components are missing.
+
+    Incomplete bars must always be visibly identified as partial, never
+    displayed as a complete daily intake. No historical records are modified.
+    """
+    totals = {"frisolac": Decimal("0"), "maxijul": Decimal("0"), "solid": Decimal("0")}
+    available = dict.fromkeys(totals, False)
+    incomplete = False
+    for meal in meals:
+        if meal.status == "missed":
+            continue
+        foods = getattr(meal, "solid_foods", []) or []
+        if meal.consumed_ml is None and not foods:
+            continue
+        milk = _milk_nutrition(meal)
+        if milk is None:
+            incomplete = True
+        else:
+            totals["frisolac"] += milk[0]
+            totals["maxijul"] += milk[1]
+            available["frisolac"] = available["maxijul"] = True
+        solid, solid_complete, solid_known = _solid_nutrition(meal, "kcal", 900)
+        totals["solid"] += solid
+        available["solid"] |= solid_known or (milk is not None and not foods)
+        incomplete |= not solid_complete
+    return {
+        "known_kcal": float(_one_decimal(sum(totals.values()))) if any(available.values()) else None,
+        **{"known_" + name + "_kcal": float(_one_decimal(value)) if available[name] else None
+           for name, value in totals.items()},
+        "chart_incomplete": incomplete,
     }
 
 
@@ -185,8 +235,8 @@ def summarize_meal_energy(meals):
 def daily_energy_summaries(meals):
     """Group meal-energy estimates by date, retaining incomplete-day status.
 
-    A day is chartable only when summarize_meal_energy reports complete=True.
-    This avoids plotting partial totals as if they were full daily intake.
+    Strict totals are retained for existing consumers; chart-specific values
+    separately expose known components and explicit incomplete status.
     """
     from collections import defaultdict
 
@@ -194,6 +244,7 @@ def daily_energy_summaries(meals):
     for meal in meals:
         by_date[meal.date].append(meal)
     return {
-        day: summarize_meal_energy(day_meals)
+        day: {**summarize_meal_energy(day_meals), **chart_calorie_summary(day_meals)}
         for day, day_meals in by_date.items()
     }
+

@@ -569,7 +569,10 @@ def feeding_performance(request):
             "kcal": float(energy["kcal"]) if energy and energy["complete"] else None,
             "milk_kcal": float(energy["milk_kcal"]) if energy and energy["complete"] else None,
             "solid_kcal": float(energy["solid_kcal"]) if energy and energy["complete"] else None,
-            "kcal_incomplete": bool(energy and energy["missing_count"] > 0),
+            "kcal_incomplete": bool(energy and energy["chart_incomplete"]),
+            **{field: (energy or {}).get(field) for field in (
+                "known_kcal", "known_frisolac_kcal", "known_maxijul_kcal", "known_solid_kcal", "chart_incomplete"
+            )},
             **day_stats,
         })
         current += timedelta(days=1)
@@ -585,6 +588,9 @@ def feeding_performance(request):
         "kcal": [row["kcal"] for row in day_rows],
         "milk_kcal": [row["milk_kcal"] for row in day_rows],
         "solid_kcal": [row["solid_kcal"] for row in day_rows],
+        **{field: [row[field] for row in day_rows] for field in (
+            "known_kcal", "known_frisolac_kcal", "known_maxijul_kcal", "known_solid_kcal", "chart_incomplete"
+        )},
         "kcal_missing_days": sum(1 for row in day_rows if row["kcal_incomplete"]),
         "ratio": [row["intake_ratio"] or 0 for row in day_rows],
     }
@@ -1121,3 +1127,4 @@ def export_pdf(request):
         story.append(Spacer(1, 4*mm))
     doc.build(story)
     return response
+

@@ -925,8 +925,11 @@ def analytics(request):
             if d in energy_by_date and energy_by_date[d]["complete"] else None
             for d in dates
         ],
+        **{"daily_" + field: [
+            energy_by_date.get(d, {}).get(field) for d in dates
+        ] for field in ("known_kcal", "known_frisolac_kcal", "known_maxijul_kcal", "known_solid_kcal", "chart_incomplete")},
         "daily_kcal_missing_days": sum(
-            1 for value in energy_by_date.values() if value["missing_count"] > 0
+            1 for value in energy_by_date.values() if value["chart_incomplete"]
         ),
         "glucose_labels": [
             f"{item.date.strftime('%d/%m/%y')} {item.time.strftime('%H:%M')}"
@@ -1955,3 +1958,4 @@ def appointment_delete(request, pk):
         messages.success(request, "Το ραντεβού διαγράφηκε.")
         return redirect("appointment_list")
     return render(request, "confirm_delete.html", {"title": "Διαγραφή ραντεβού"})
+

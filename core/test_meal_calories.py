@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .models import MealEntry
-from .nutrition import estimate_meal_energy, summarize_meal_energy
+from .nutrition import estimate_meal_energy, summarize_meal_energy, chart_calorie_summary
 
 
 def sample_meal(consumed, formula="6", supplement="1 κουταλιά (5 g)",
@@ -90,6 +90,43 @@ class MealEnergyUnitTests(SimpleTestCase):
         self.assertEqual(summary["missing_ml"], 80)
         self.assertEqual(summary["missing_count"], 1)
         self.assertFalse(summary["complete"])
+
+    def test_chart_partial_day_keeps_known_milk_and_solids(self):
+        meal = sample_meal(205)
+        meal.solid_foods = [{"grams": "10", "kcal": "86", "carbs": None},
+                            {"grams": "5", "kcal": None, "carbs": None}]
+        chart = chart_calorie_summary([meal, sample_meal(40, formula="unknown")])
+        self.assertEqual(chart["known_frisolac_kcal"], 130.7)
+        self.assertEqual(chart["known_maxijul_kcal"], 19.0)
+        self.assertEqual(chart["known_solid_kcal"], 8.6)
+        self.assertEqual(chart["known_kcal"], 158.3)
+        self.assertTrue(chart["chart_incomplete"])
+
+    def test_chart_solid_only_and_unknown_milk(self):
+        meal = sample_meal(0, formula="", supplement="")
+        meal.solid_foods = [{"grams": "15", "kcal": "86", "carbs": "20"}]
+        chart = chart_calorie_summary([meal])
+        self.assertEqual(chart["known_kcal"], 12.9)
+        self.assertFalse(chart["chart_incomplete"])
+        meal.consumed_ml = None
+        chart = chart_calorie_summary([meal])
+        self.assertEqual(chart["known_kcal"], 12.9)
+        self.assertIsNone(chart["known_frisolac_kcal"])
+        self.assertTrue(chart["chart_incomplete"])
+
+    def test_chart_no_documented_energy_is_not_zero(self):
+        chart = chart_calorie_summary([sample_meal(100, formula="unknown")])
+        self.assertIsNone(chart["known_kcal"])
+        self.assertTrue(chart["chart_incomplete"])
+        self.assertIsNone(chart_calorie_summary([])["known_kcal"])
+
+    def test_chart_known_calories_do_not_require_carbs(self):
+        meal = sample_meal(100)
+        meal.solid_foods = [{"grams": "10", "kcal": "80", "carbs": None}]
+        chart = chart_calorie_summary([meal])
+        self.assertEqual(chart["known_kcal"], 81.0)
+        self.assertFalse(chart["chart_incomplete"])
+
 
 
 class MealEnergyDisplayTests(TestCase):
@@ -189,3 +226,18 @@ class MealEnergyChartTests(TestCase):
                 self.assertEqual(chart[prefix+"milk_kcal"][-2], 73.0)
                 self.assertEqual(chart[prefix+"solid_kcal"][-2], 12.9)
                 self.assertEqual(chart[prefix+"kcal"][-2], 85.9)
+
+
+    def test_partial_day_shows_known_calories_in_both_charts_all_periods(self):
+        for url, prefix in (("analytics", "daily_"), ("feeding_performance", "")):
+            for period in ("7", "30", "90", "all"):
+                with self.subTest(url=url, period=period):
+                    response = self.client.get(reverse(url), {"period": period})
+                    self.assertEqual(response.status_code, 200)
+                    chart = response.context["chart_data"]
+                    self.assertEqual(chart[prefix+"known_kcal"][-1], 73.0)
+                    self.assertEqual(chart[prefix+"known_frisolac_kcal"][-1], 63.7)
+                    self.assertEqual(chart[prefix+"known_maxijul_kcal"][-1], 9.3)
+                    self.assertTrue(chart[prefix+"chart_incomplete"][-1])
+                    self.assertFalse(chart[prefix+"chart_incomplete"][-2])
+                    self.assertContains(response, "Μερικό σύνολο")

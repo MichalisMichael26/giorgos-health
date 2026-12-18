@@ -41,10 +41,10 @@
             <small>kcal · εκτίμηση</small>
         </div>
         <div class="chart-wrap"><canvas id="kcalChart"></canvas></div>
-        <p class="chart-empty" id="kcalEmpty" hidden>Δεν υπάρχουν ημέρες με πλήρη διατροφικά στοιχεία για αυτή την περίοδο.</p>
-        <p class="muted">Εκτίμηση θερμίδων από το γάλα (Frisolac AC + Maxijul) και τις στερεές τροφές που καταναλώθηκαν. Κάθε στήλη δείχνει το σύνολο, με χωριστά χρώματα. Το γάλα της κρέμας καταγράφεται μόνο μία φορά. Χωρίς επαρκή στοιχεία η ημέρα παραμένει κενή.</p>
+        <p class="chart-empty" id="kcalEmpty" hidden>Δεν υπάρχουν υπολογίσιμες θερμίδες για αυτή την περίοδο.</p>
+        <p class="muted">Frisolac AC, Maxijul και στερεές τροφές που καταναλώθηκαν. Το γάλα της κρέμας μετρά μία φορά. Οι πιο ανοιχτές στήλες και το * δίπλα στην ημερομηνία σημαίνουν μερικό σύνολο (λείπουν στοιχεία), όχι πλήρη ημερήσια πρόσληψη.</p>
         {% if chart_data.daily_kcal_missing_days %}
-        <p class="muted">Σε {{ chart_data.daily_kcal_missing_days }} ημέρα/ημέρες λείπουν στοιχεία και δεν εμφανίζεται μερικό σύνολο θερμίδων.</p>
+        <p class="muted">Σε {{ chart_data.daily_kcal_missing_days }} ημέρα/ημέρες λείπουν στοιχεία. Εμφανίζονται μόνο οι υπολογίσιμες θερμίδες, με * δίπλα στην ημερομηνία.</p>
         {% endif %}
     </section>
 
@@ -160,22 +160,23 @@
         options: feedingMlOptions
     });
 
-    if (data.daily_kcal.some(value => value !== null && value !== undefined)) {
+    if (data.daily_known_kcal.some(value => value !== null && value !== undefined)) {
         const kcalOptions = commonOptions("kcal");
         kcalOptions.plugins.legend = { display: true, position: "bottom" };
         kcalOptions.plugins.tooltip.callbacks.label = ctx =>
             `${ctx.dataset.label}: ${ctx.parsed.y} kcal`;
         kcalOptions.plugins.tooltip.callbacks.footer = items =>
-            items.length ? `Σύνολο: ${data.daily_kcal[items[0].dataIndex]} kcal` : "";
+            items.length ? `${data.daily_chart_incomplete[items[0].dataIndex] ? "Μερικό σύνολο (ελλιπή στοιχεία)" : "Σύνολο καταγραφών"}: ${data.daily_known_kcal[items[0].dataIndex]} kcal` : "";
         kcalOptions.scales.x.stacked = true;
         kcalOptions.scales.y.stacked = true;
         new Chart(document.getElementById("kcalChart"), {
             type: "bar",
             data: {
-                labels: data.daily_labels,
+                labels: data.daily_labels.map((label, i) => label + (data.daily_chart_incomplete[i] ? " *" : "")),
                 datasets: [
-                    { label: "Γάλα", data: data.daily_milk_kcal, backgroundColor: "#4b8bc7", stack: "energy", maxBarThickness: 34 },
-                    { label: "Στερεές τροφές", data: data.daily_solid_kcal, backgroundColor: "#e39b35", stack: "energy", maxBarThickness: 34 }
+                    { label: "Frisolac AC", data: data.daily_known_frisolac_kcal, backgroundColor: ctx => data.daily_chart_incomplete[ctx.dataIndex] ? "#4b8bc780" : "#4b8bc7", stack: "energy", maxBarThickness: 34 },
+                { label: "Maxijul", data: data.daily_known_maxijul_kcal, backgroundColor: ctx => data.daily_chart_incomplete[ctx.dataIndex] ? "#6b5bd280" : "#6b5bd2", stack: "energy", maxBarThickness: 34 },
+                    { label: "Στερεές τροφές", data: data.daily_known_solid_kcal, backgroundColor: ctx => data.daily_chart_incomplete[ctx.dataIndex] ? "#e39b3580" : "#e39b35", stack: "energy", maxBarThickness: 34 }
                 ]
             },
             options: kcalOptions
@@ -190,3 +191,4 @@
 })();
 </script>
 {% endblock %}
+
