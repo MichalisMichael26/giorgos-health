@@ -57,7 +57,7 @@ source_connection() {
   uri="$uri?sslmode=verify-full&sslrootcert=system"
 }
 source_psql() {
-  docker run --rm -i -e PGDATABASE="$uri" postgres:18 psql -X -A -t -v ON_ERROR_STOP=1 "$@"
+  docker run --rm -i postgres:18 psql -d "$uri" -X -A -t -v ON_ERROR_STOP=1 "$@"
 }
 counts_sql() {
   cat <<'SQL'
@@ -95,6 +95,11 @@ case "${1:-}" in
     fi
     echo "Source connection and TLS certificate verified."
     ;;
+  verify)
+    source_connection
+    source_psql -c 'SELECT 1;' | grep -qx 1
+    echo "Source connection and TLS certificate verified."
+    ;;
   tls)
     curl --silent --show-error --fail --resolve "$domain:443:127.0.0.1" "https://$domain/" >/dev/null
     echo "HTTPS and certificate verified."
@@ -109,7 +114,7 @@ case "${1:-}" in
     db="giorgos_live_$stamp"
     dump="$base/final-$stamp.dump"
     counts_sql | source_psql > "$base/source-$stamp.counts"
-    docker run --rm -e PGDATABASE="$uri" postgres:18 pg_dump -Fc > "$dump.partial"
+    docker run --rm postgres:18 pg_dump -Fc -d "$uri" > "$dump.partial"
     test -s "$dump.partial"
     mv "$dump.partial" "$dump"
     sha256sum "$dump" > "$dump.sha256"
