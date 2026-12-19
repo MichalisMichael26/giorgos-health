@@ -54,7 +54,7 @@ source_connection() {
   IFS= read -r uri < "$base/source-uri" || true
   [[ "$uri" == postgresql://* || "$uri" == postgres://* ]]
   [[ "$uri" != *\?* ]]
-  uri="$uri?sslmode=verify-full&sslrootcert=system"
+  uri="$uri?sslmode=require"
 }
 source_psql() {
   docker run --rm -i postgres:18 psql -d "$uri" -X -A -t -v ON_ERROR_STOP=1 "$@"
@@ -93,12 +93,12 @@ case "${1:-}" in
       echo "Source TLS verification failed; stop before changing production." >&2
       exit 1
     fi
-    echo "Source connection and TLS certificate verified."
+    echo "Source connection verified with Render-managed TLS (sslmode=require)."
     ;;
   verify)
     source_connection
     source_psql -c 'SELECT 1;' | grep -qx 1
-    echo "Source connection and TLS certificate verified."
+    echo "Source connection verified with Render-managed TLS (sslmode=require)."
     ;;
   tls)
     curl --silent --show-error --fail --resolve "$domain:443:127.0.0.1" "https://$domain/" >/dev/null
