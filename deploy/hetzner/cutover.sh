@@ -109,6 +109,9 @@ case "${1:-}" in
     test -f "$dynamic"
     grep -q 'giorgos-maintenance:8000' "$dynamic"
     source_connection
+    # Service is suspended; close only remaining idle sessions owned by this same role.
+    # Do not terminate active or idle-in-transaction sessions.
+    source_psql -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=current_database() AND usename=current_user AND backend_type='client backend' AND pid<>pg_backend_pid() AND state='idle';" >/dev/null
     test "$(source_psql -c "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid();")" = 0 || { echo "Other source DB clients detected; stop." >&2; exit 1; }
     stamp=$(date +%Y%m%d%H%M%S)
     db="giorgos_live_$stamp"
